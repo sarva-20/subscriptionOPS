@@ -187,14 +187,17 @@ def _render_scenario_simulator(data: DashboardData) -> None:
         st.caption(
             f"Latest recorded churn rate: {float(data.latest_churn_rate or 0):.2f}%"
         )
-        metrics = st.columns(3)
-        metrics[0].metric("Baseline next-month MRR", _format_currency(projection.baseline_mrr))
-        metrics[1].metric(
+        projection_metrics = st.columns(2)
+        projection_metrics[0].metric(
+            "Baseline next-month MRR",
+            _format_currency(projection.baseline_mrr),
+        )
+        projection_metrics[1].metric(
             "Scenario next-month MRR",
             _format_currency(projection.projected_mrr),
-            delta=f"{projection.mrr_change:+,.0f}",
+            delta=f"${projection.mrr_change:+,.0f}",
         )
-        metrics[2].metric(
+        st.metric(
             "Scenario churn rate",
             f"{projection.projected_churn_rate_pct:.2f}%",
         )
@@ -206,14 +209,15 @@ def _render_scenario_simulator(data: DashboardData) -> None:
 
 
 def render_dashboard(data: DashboardData, run_results: dict[str, Any], db_path: Path) -> None:
-    metric_columns = st.columns(5)
-    metric_columns[0].metric("Latest MRR", _format_currency(data.latest_mrr))
-    metric_columns[1].metric("Active subscribers", data.active_subscribers)
-    metric_columns[2].metric("Monthly active users", data.latest_activity or 0)
-    metric_columns[3].metric("Latest churned", data.latest_churn or 0)
+    primary_metrics = st.columns(3)
+    primary_metrics[0].metric("Latest MRR", _format_currency(data.latest_mrr))
+    primary_metrics[1].metric("Active subscribers", data.active_subscribers)
+    primary_metrics[2].metric("Monthly active users", data.latest_activity or 0)
 
     passed, _, total = _render_test_status(run_results)
-    metric_columns[4].metric("dbt tests passed", f"{passed}/{total}")
+    secondary_metrics = st.columns(2)
+    secondary_metrics[0].metric("Latest churned", data.latest_churn or 0)
+    secondary_metrics[1].metric("dbt tests passed", f"{passed}/{total}")
 
     _render_scenario_simulator(data)
 
