@@ -2,14 +2,24 @@
 
 import streamlit as st
 
-from dashboard.data import DB_PATH, load_dashboard_data, load_run_results
-from dashboard.ui import (
-    render_dashboard,
-    render_database_error,
-    render_database_missing,
-    render_page_header,
-    render_pipeline_steps,
-)
+if __package__:
+    from .data import DB_PATH, load_dashboard_data, load_run_results
+    from .ui import (
+        render_dashboard,
+        render_database_error,
+        render_database_missing,
+        render_page_header,
+        render_pipeline_steps,
+    )
+else:
+    from data import DB_PATH, load_dashboard_data, load_run_results
+    from ui import (
+        render_dashboard,
+        render_database_error,
+        render_database_missing,
+        render_page_header,
+        render_pipeline_steps,
+    )
 
 
 st.set_page_config(

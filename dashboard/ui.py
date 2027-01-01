@@ -5,7 +5,10 @@ from typing import Any
 
 import streamlit as st
 
-from dashboard.data import DashboardData
+if __package__:
+    from .data import DashboardData
+else:
+    from data import DashboardData
 
 
 PIPELINE_STEPS = [
