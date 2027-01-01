@@ -17,6 +17,7 @@ class DashboardData:
     latest_mrr: Any
     latest_activity: Any
     latest_churn: Any
+    latest_churn_rate: Any
     active_subscribers: Any
     mrr_rows: list[tuple[Any, ...]]
     churn_rows: list[tuple[Any, ...]]
@@ -41,6 +42,12 @@ def load_dashboard_data(duckdb: Any) -> DashboardData:
                 (select coalesce(sum(churned_subscriptions), 0)
                  from fct_churn
                  where month = (select max(month) from fct_churn)),
+                coalesce((
+                    select sum(churned_subscriptions) * 100.0
+                        / nullif(max(active_subscriptions_start_of_month), 0)
+                    from fct_churn
+                    where month = (select max(month) from fct_churn)
+                ), 0),
                 (select count(*) from dim_users where is_active_subscriber)
             """
         ).fetchone()
@@ -77,7 +84,8 @@ def load_dashboard_data(duckdb: Any) -> DashboardData:
         latest_mrr=metrics[0],
         latest_activity=metrics[1],
         latest_churn=metrics[2],
-        active_subscribers=metrics[3],
+        latest_churn_rate=metrics[3],
+        active_subscribers=metrics[4],
         mrr_rows=mrr_rows,
         churn_rows=churn_rows,
         activity_rows=activity_rows,

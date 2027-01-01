@@ -77,7 +77,7 @@ python -m pip install -r dashboard/requirements.txt
 streamlit run dashboard/app.py
 ```
 
-Open the local URL printed by Streamlit (typically `http://localhost:8501`). The dashboard reads the dbt marts and the latest `dbt_project/target/run_results.json`. To use another DuckDB file, set `SUBSCRIPTIONOPS_DB` before launching Streamlit.
+Open the local URL printed by Streamlit (typically `http://localhost:8501`). The dashboard reads the dbt marts and the latest `dbt_project/target/run_results.json`. Use the what-if simulator to preview pricing and churn changes without changing saved data. The confirmed pipeline action regenerates CSV seeds and rebuilds the local DuckDB database. To use another DuckDB file, set `SUBSCRIPTIONOPS_DB` before launching Streamlit.
 
 ### Airflow with Docker
 

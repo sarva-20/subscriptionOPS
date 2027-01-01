@@ -32,3 +32,7 @@ jobs:
 
       - name: Run dbt build (seed + run + test)
         run: dbt build --profiles-dir .
+
+      - name: Run dashboard tests
+        working-directory: .
+        run: python -m unittest dashboard.test_simulation dashboard.test_pipeline

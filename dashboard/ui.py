@@ -1,5 +1,7 @@
 """Streamlit presentation components for the SubscriptionOps dashboard."""
 
+import shlex
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -7,15 +9,19 @@ import streamlit as st
 
 if __package__:
     from .data import DashboardData
+    from .pipeline import PIPELINE_COMMANDS, run_pipeline_step, validate_pipeline_runtime
+    from .simulation import simulate_scenario
 else:
     from data import DashboardData
+    from pipeline import PIPELINE_COMMANDS, run_pipeline_step, validate_pipeline_runtime
+    from simulation import simulate_scenario
 
 
 PIPELINE_STEPS = [
-    ("01", "Generate data", "Python creates users, subscriptions, events, and payments."),
-    ("02", "Load seeds", "dbt loads the generated CSV files into DuckDB."),
-    ("03", "Transform models", "Staging and intermediate views feed the analytics marts."),
-    ("04", "Run quality checks", "dbt validates keys, relationships, dates, MRR, and churn."),
+    ("01", "Generate data", "Python creates the synthetic CSV files."),
+    ("02", "Load seeds", "dbt loads CSVs into DuckDB."),
+    ("03", "Transform", "dbt builds staging, intermediate, and mart models."),
+    ("04", "Validate", "dbt checks keys, relationships, and business rules."),
 ]
 
 
@@ -25,40 +31,73 @@ def render_page_header() -> None:
 
 
 def render_pipeline_steps() -> None:
-    st.markdown(
-        """
-        <style>
-        .step-card {
-            border: 1px solid #d9e2ec;
-            border-radius: 12px;
-            padding: 14px;
-            min-height: 120px;
-            background: #f8fafc;
-        }
-        .step-number {
-            color: #2563eb;
-            font-size: 0.8rem;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
     st.subheader("What happens to the data")
-    step_columns = st.columns(len(PIPELINE_STEPS))
-    for column, (number, title, description) in zip(step_columns, PIPELINE_STEPS):
-        with column:
-            st.markdown(
-                f"""
-                <div class="step-card">
-                    <div class="step-number">{number}</div>
-                    <strong>{title}</strong>
-                    <p>{description}</p>
-                </div>
-                """,
-                unsafe_allow_html=True,
+    for row_start in range(0, len(PIPELINE_STEPS), 2):
+        step_columns = st.columns(2)
+        row_steps = PIPELINE_STEPS[row_start : row_start + 2]
+        for column, (number, title, description) in zip(step_columns, row_steps):
+            with column:
+                with st.container(border=True):
+                    st.caption(number)
+                    st.markdown(f"**{title}**")
+                    st.caption(description)
+
+
+def render_pipeline_runner() -> None:
+    with st.expander("Run a fresh pipeline simulation"):
+        st.warning(
+            "This regenerates the CSV seed files and rebuilds the local DuckDB database."
+        )
+        with st.form("run_pipeline_form"):
+            confirmed = st.checkbox(
+                "I understand this updates generated data and local analytics tables."
             )
+            submitted = st.form_submit_button("Generate data and build analytics")
+
+        if not submitted:
+            return
+        if not confirmed:
+            st.error("Confirm the data update before starting the pipeline.")
+            return
+
+        try:
+            validate_pipeline_runtime()
+        except OSError as error:
+            st.error(f"Pipeline was not started: {error}")
+            return
+
+        failed = False
+        for step in PIPELINE_COMMANDS:
+            with st.status(f"Running: {step.label}", expanded=True) as status:
+                st.code(shlex.join(step.command), language="bash")
+                try:
+                    result = run_pipeline_step(step)
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    st.error(f"Could not complete this step: {error}")
+                    status.update(label=f"Failed: {step.label}", state="error")
+                    failed = True
+                    break
+
+                output = "\n".join(
+                    part for part in (result.stdout, result.stderr) if part
+                ).strip()
+                if output:
+                    output_lines = output.splitlines()
+                    if len(output_lines) > 120:
+                        st.caption(f"Showing the final 120 of {len(output_lines)} output lines.")
+                    st.code("\n".join(output_lines[-120:]), language="text")
+
+                if result.returncode:
+                    st.error(f"Step exited with code {result.returncode}.")
+                    status.update(label=f"Failed: {step.label}", state="error")
+                    failed = True
+                    break
+
+                status.update(label=f"Completed: {step.label}", state="complete")
+
+        if not failed:
+            st.success("Pipeline completed. Refreshing dashboard data.")
+            st.rerun()
 
 
 def render_database_missing(db_path: Path) -> None:
@@ -90,18 +129,80 @@ def _render_table(headers: list[str], rows: list[tuple[Any, ...]]) -> None:
 
 
 def _render_test_status(run_results: dict[str, Any]) -> tuple[int, int, int]:
-    results = run_results.get("results", [])
+    results = [
+        result
+        for result in run_results.get("results", [])
+        if result.get("unique_id", "").startswith("test.")
+    ]
     passed = sum(result.get("status") == "pass" for result in results)
-    failed = sum(result.get("status") == "fail" for result in results)
+    failed = sum(result.get("status") in {"fail", "error"} for result in results)
 
     if failed:
         st.error(f"{failed} dbt test(s) failed in the recorded run.")
-    elif results:
+    elif results and passed == len(results):
         st.success("All recorded dbt tests passed.")
+    elif results:
+        st.warning(f"{passed} of {len(results)} recorded dbt tests passed.")
     else:
         st.warning("No dbt test results were found. Run `dbt test` to populate the pipeline status.")
 
     return passed, failed, len(results)
+
+
+def _render_scenario_simulator(data: DashboardData) -> None:
+    st.subheader("What-if simulator")
+    st.caption(
+        "Try pricing and churn changes against the latest recorded metrics. "
+        "This preview does not modify your database."
+    )
+    with st.container(border=True):
+        price_column, churn_column = st.columns(2)
+        with price_column:
+            price_increase = st.slider(
+                "Average price increase",
+                min_value=0,
+                max_value=100,
+                value=0,
+                step=5,
+                format="%d%%",
+                help="Applied to current MRR as a simple portfolio-wide pricing assumption.",
+            )
+        with churn_column:
+            churn_reduction = st.slider(
+                "Relative churn reduction",
+                min_value=0,
+                max_value=100,
+                value=0,
+                step=5,
+                format="%d%%",
+                help="Reduction relative to the latest recorded monthly churn rate.",
+            )
+        projection = simulate_scenario(
+            current_mrr=float(data.latest_mrr or 0),
+            observed_churn_rate_pct=float(data.latest_churn_rate or 0),
+            price_increase_pct=price_increase,
+            churn_reduction_pct=churn_reduction,
+        )
+
+        st.caption(
+            f"Latest recorded churn rate: {float(data.latest_churn_rate or 0):.2f}%"
+        )
+        metrics = st.columns(3)
+        metrics[0].metric("Baseline next-month MRR", _format_currency(projection.baseline_mrr))
+        metrics[1].metric(
+            "Scenario next-month MRR",
+            _format_currency(projection.projected_mrr),
+            delta=f"{projection.mrr_change:+,.0f}",
+        )
+        metrics[2].metric(
+            "Scenario churn rate",
+            f"{projection.projected_churn_rate_pct:.2f}%",
+        )
+        st.caption(
+            "Estimate = current MRR × (1 + price increase) × "
+            "(1 − adjusted churn rate). It assumes these settings apply "
+            "for one month and is not a forecast."
+        )
 
 
 def render_dashboard(data: DashboardData, run_results: dict[str, Any], db_path: Path) -> None:
@@ -113,6 +214,8 @@ def render_dashboard(data: DashboardData, run_results: dict[str, Any], db_path: 
 
     passed, _, total = _render_test_status(run_results)
     metric_columns[4].metric("dbt tests passed", f"{passed}/{total}")
+
+    _render_scenario_simulator(data)
 
     st.subheader("Latest analytics")
     left, right = st.columns(2)
@@ -140,7 +243,7 @@ def render_dashboard(data: DashboardData, run_results: dict[str, Any], db_path: 
 
     with st.sidebar:
         st.header("Pipeline status")
-        st.caption(f"Database: `{db_path}`")
+        st.caption(f"Database: `{db_path.name}`")
         st.caption(f"Recorded test results: {total}")
         if st.button("Refresh dashboard"):
             st.rerun()

@@ -10,6 +10,7 @@ if __package__:
         render_database_missing,
         render_page_header,
         render_pipeline_steps,
+        render_pipeline_runner,
     )
 else:
     from data import DB_PATH, load_dashboard_data, load_run_results
@@ -19,6 +20,7 @@ else:
         render_database_missing,
         render_page_header,
         render_pipeline_steps,
+        render_pipeline_runner,
     )
 
 
@@ -31,6 +33,7 @@ st.set_page_config(
 render_page_header()
 render_pipeline_steps()
 st.divider()
+render_pipeline_runner()
 
 run_results = load_run_results()
 
